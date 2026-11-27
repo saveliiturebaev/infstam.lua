@@ -1,0 +1,140 @@
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+if PlayerGui:FindFirstChild("StaminaMenu") then
+	PlayerGui.StaminaMenu:Destroy()
+end
+
+-- Поиск модуля Sprinting (как в структуре Forsaken)
+local SprintingModule = nil
+task.spawn(function()
+	for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
+		if obj:IsA("ModuleScript") and obj.Name == "Sprinting" then
+			local ok, mod = pcall(require, obj)
+			if ok and type(mod) == "table" then
+				SprintingModule = mod
+				break
+			end
+		end
+	end
+end)
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "StaminaMenu"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = PlayerGui
+
+-- Компактное окно
+local Frame = Instance.new("Frame")
+Frame.Size = UDim2.new(0, 220, 0, 95)
+Frame.Position = UDim2.new(0.5, -110, 0.2, 0)
+Frame.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+Frame.Parent = ScreenGui
+
+local Corner = Instance.new("UICorner")
+Corner.CornerRadius = UDim.new(0, 10)
+Corner.Parent = Frame
+
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = Color3.fromRGB(165, 55, 253)
+Stroke.Thickness = 1.5
+Stroke.Parent = Frame
+
+-- Заголовок (за него можно таскать окно)
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 32)
+Title.BackgroundTransparency = 1
+Title.Text = "ADMIN MENU"
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 13
+Title.TextColor3 = Color3.fromRGB(170, 170, 185)
+Title.Parent = Frame
+
+-- Кнопка Infiniti stamina
+local ToggleBtn = Instance.new("TextButton")
+ToggleBtn.Size = UDim2.new(1, -24, 0, 42)
+ToggleBtn.Position = UDim2.new(0, 12, 0, 40)
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(34, 34, 44)
+ToggleBtn.Text = "Infiniti stamina: OFF"
+ToggleBtn.Font = Enum.Font.GothamBold
+ToggleBtn.TextSize = 13
+ToggleBtn.TextColor3 = Color3.fromRGB(245, 245, 250)
+ToggleBtn.Parent = Frame
+
+local BtnCorner = Instance.new("UICorner")
+BtnCorner.CornerRadius = UDim.new(0, 8)
+BtnCorner.Parent = ToggleBtn
+
+-- Логика переключения
+local enabled = false
+ToggleBtn.MouseButton1Click:Connect(function()
+	enabled = not enabled
+	ToggleBtn.Text = enabled and "Infiniti stamina: ON" or "Infiniti stamina: OFF"
+	ToggleBtn.BackgroundColor3 = enabled and Color3.fromRGB(165, 55, 253) or Color3.fromRGB(34, 34, 44)
+
+	-- Встроенный флаг отключения траты стамины (если есть в модуле)
+	if SprintingModule and SprintingModule.StaminaLossDisabled ~= nil then
+		SprintingModule.StaminaLossDisabled = enabled
+	end
+end)
+
+-- Поддержание максимальной стамины каждый кадр
+RunService.Heartbeat:Connect(function()
+	if not enabled then return end
+
+	-- 1. Через ModuleScript "Sprinting"
+	if SprintingModule then
+		if SprintingModule.Stamina ~= nil then
+			SprintingModule.Stamina = SprintingModule.MaxStamina or 100
+		end
+		if SprintingModule.StaminaLossDisabled ~= nil then
+			SprintingModule.StaminaLossDisabled = true
+		end
+	end
+
+	-- 2. Запасной вариант: через Attributes
+	if LocalPlayer:GetAttribute("Stamina") ~= nil then
+		LocalPlayer:SetAttribute("Stamina", 100)
+	end
+	local char = LocalPlayer.Character
+	if char and char:GetAttribute("Stamina") ~= nil then
+		char:SetAttribute("Stamina", 100)
+	end
+
+	-- 3. Запасной вариант: через NumberValue внутри персонажа
+	local stamVal = char and char:FindFirstChild("Stamina")
+	if stamVal and stamVal:IsA("ValueBase") then
+		stamVal.Value = 100
+	end
+end)
+
+-- Перетаскивание окна мышкой/пальцем
+local dragging, dragInput, dragStart, startPos
+Title.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = Frame.Position
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+			end
+		end)
+	end
+end)
+Title.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		dragInput = input
+	end
+end)
+UserInputService.InputChanged:Connect(function(input)
+	if input == dragInput and dragging then
+		local delta = input.Position - dragStart
+		Frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+	end
+end)
